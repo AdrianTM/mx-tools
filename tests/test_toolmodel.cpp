@@ -145,6 +145,7 @@ private slots:
     void filteringMovesRowsWithoutReset();
     void userOverrideSurvivesRoundTrip();
     void editsMadeWhileHiddenAreKept();
+    void missingOverridesAreRestoredOnlyIfUserOwned();
     void unreadableOverrideKeepsRestoreState();
     void legacyOverrideIsRestoredButUserOverrideIsNot();
     void failedHideRollsBack();
@@ -1097,6 +1098,32 @@ void TestToolModel::editsMadeWhileHiddenAreKept()
     const QByteArray second = readFile(overrides.filePath(QStringLiteral("second.desktop")));
     QVERIFY(second.contains("Comment=Edited"));
     QVERIFY(!second.contains("NoDisplay"));
+}
+
+void TestToolModel::missingOverridesAreRestoredOnlyIfUserOwned()
+{
+    QVERIFY(writeMenuTool());
+    QVERIFY(writeDesktopFile(QDir(QStringLiteral(MX_TOOLS_APPLICATIONS_PATH)), QStringLiteral("second.desktop"),
+                             desktopFileContent(QStringLiteral("Second"), QStringLiteral("X-MX-Setup"))));
+    const QDir overrides(m_home->filePath(QStringLiteral(".local/share/applications")));
+    const QString userPath = overrides.filePath(QStringLiteral("tool.desktop"));
+    const QString generatedPath = overrides.filePath(QStringLiteral("second.desktop"));
+    const QByteArray custom("[Desktop Entry]\nType=Application\nName=Customized\nExec=/bin/true\n");
+    QVERIFY(writeFile(userPath, custom));
+
+    ToolIconProvider provider;
+    ToolModel model(&provider);
+    QVERIFY(setHideFromMenu(model, true));
+    QVERIFY(model.hideFromMenu());
+    QVERIFY(readFile(userPath).contains("NoDisplay=true"));
+    QVERIFY(QFile::remove(userPath));
+    QVERIFY(QFile::remove(generatedPath));
+
+    QVERIFY(setHideFromMenu(model, false));
+    QVERIFY(!model.hideFromMenu());
+    QVERIFY(!menuStateActive());
+    QCOMPARE(readFile(userPath), custom);
+    QVERIFY(!QFileInfo::exists(generatedPath));
 }
 
 void TestToolModel::unreadableOverrideKeepsRestoreState()
