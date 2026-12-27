@@ -551,6 +551,7 @@ private:
     {
         m_errors.append({title, message});
     }
+    [[nodiscard]] QStringList uniqueMenuFiles() const;
     [[nodiscard]] static bool hideMenuEntry(QSettings &state, const QDir &directory, const QString &fileName);
     [[nodiscard]] bool hideMenuEntries();
     [[nodiscard]] bool restoreMenuEntries();
@@ -1185,6 +1186,22 @@ bool MenuVisibility::hideMenuEntry(QSettings &state, const QDir &directory, cons
     return state.status() == QSettings::NoError;
 }
 
+// Two launchers can share one override path (sub/tool.desktop and sub-tool.desktop).
+// Capture the original only once. Legacy restore still needs the full list of basenames.
+QStringList MenuVisibility::uniqueMenuFiles() const
+{
+    QSet<QString> seen;
+    QStringList files;
+    for (const QString &fileName : m_menuFiles) {
+        const QString id = desktopId(fileName);
+        if (!seen.contains(id)) {
+            seen.insert(id);
+            files.append(fileName);
+        }
+    }
+    return files;
+}
+
 // While tools are hidden, hide MX launchers installed since then as well, and record
 // them so restoring brings them back too. An override that was never written is
 // retried on the next start; records from before the written flag count as written.
@@ -1208,7 +1225,7 @@ void MenuVisibility::hideNewMenuEntries()
     state.beginGroup(QStringLiteral("Entries"));
     const QStringList recorded = state.childGroups();
     QStringList pending;
-    for (const QString &fileName : std::as_const(m_menuFiles)) {
+    for (const QString &fileName : uniqueMenuFiles()) {
         const QString id = desktopId(fileName);
         if (recorded.contains(id)) {
             state.beginGroup(id);
@@ -1267,7 +1284,7 @@ bool MenuVisibility::hideMenuEntries()
     }
     state.beginGroup(QStringLiteral("Entries"));
     bool success = true;
-    for (const QString &fileName : std::as_const(m_menuFiles)) {
+    for (const QString &fileName : uniqueMenuFiles()) {
         if (!hideMenuEntry(state, directory, fileName)) {
             success = false;
             break;

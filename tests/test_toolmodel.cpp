@@ -133,6 +133,8 @@ private slots:
     void missingXfconfQueryKeepsSnapshot();
     void hideWritesOverridesToXdgDataHome();
     void subdirectoryLaunchersUseDesktopIds();
+    void collidingDesktopIds_data();
+    void collidingDesktopIds();
     void launchersInstalledWhileHiddenAreHidden();
     void failedNewLauncherOverrideIsRetried();
     void unflaggedWrittenOverrideIsNotRecaptured();
@@ -710,6 +712,60 @@ void TestToolModel::subdirectoryLaunchersUseDesktopIds()
     QVERIFY(!QFileInfo::exists(overrides.filePath(QStringLiteral("mx-tool.desktop"))));
     QVERIFY(!QFileInfo::exists(overrides.filePath(QStringLiteral("tool.desktop"))));
     QCOMPARE(favorites(), QStringList({QStringLiteral("mx-tool.desktop"), QStringLiteral("tool.desktop")}));
+}
+
+void TestToolModel::collidingDesktopIds_data()
+{
+    QTest::addColumn<bool>("installedLater");
+    QTest::addColumn<bool>("customized");
+    QTest::newRow("initial") << false << false;
+    QTest::newRow("initial-custom") << false << true;
+    QTest::newRow("later") << true << false;
+    QTest::newRow("later-custom") << true << true;
+}
+
+void TestToolModel::collidingDesktopIds()
+{
+    QFETCH(bool, installedLater);
+    QFETCH(bool, customized);
+    QVERIFY(writeMenuTool());
+    ToolIconProvider iconProvider;
+    if (installedLater) {
+        ToolModel initial(&iconProvider);
+        QVERIFY(setHideFromMenu(initial, true));
+        QVERIFY(initial.hideFromMenu());
+    }
+
+    const QDir applications(QStringLiteral(MX_TOOLS_APPLICATIONS_PATH));
+    const QString id = QStringLiteral("sub-tool.desktop");
+    const QString category = QStringLiteral("X-MX-Utilities");
+    QVERIFY(applications.mkpath(QStringLiteral("sub")));
+    QVERIFY(writeDesktopFile(applications, id, desktopFileContent(QStringLiteral("Flat"), category)));
+    QVERIFY(writeDesktopFile(applications, QStringLiteral("sub/tool.desktop"),
+                             desktopFileContent(QStringLiteral("Nested"), category)));
+    const QDir overrides(m_home->filePath(QStringLiteral(".local/share/applications")));
+    const QString original = desktopFileContent(QStringLiteral("Custom"), category);
+    if (customized) {
+        QVERIFY(overrides.mkpath(QStringLiteral(".")));
+        QVERIFY(writeDesktopFile(overrides, id, original));
+    }
+
+    ToolModel model(&iconProvider);
+    if (!installedLater) {
+        QVERIFY(setHideFromMenu(model, true));
+    }
+    QVERIFY(model.hideFromMenu());
+    QFile file(overrides.filePath(id));
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QVERIFY(file.readAll().contains("NoDisplay=true"));
+    file.close();
+    QVERIFY(setHideFromMenu(model, false));
+    QVERIFY(!model.hideFromMenu());
+    QCOMPARE(file.exists(), customized);
+    if (customized) {
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), original.toUtf8());
+    }
 }
 
 void TestToolModel::launchersInstalledWhileHiddenAreHidden()
